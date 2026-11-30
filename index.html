@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>汽水音乐批量管理助手 · 把喜欢的歌归档成秩序</title>
+<meta name="description" content="Windows 本地桌面工具：自动识别汽水音乐歌单与喜欢列表，按语种、曲风、情绪批量分类导入，断点续传，全离线运行。">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f5f0">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16181e">
+<script>
+(function(){
+  try {
+    var t = localStorage.getItem("qma-theme");
+    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+  } catch(e) {}
+})();
+</script>
+<style>
+:root{
+  color-scheme:light;
+  --paper:#f7f5f0;
+  --card:#fffdf9;
+  --ink:#1a1d24;
+  --ink-soft:#5c6270;
+  --ink-faint:#8b909d;
+  --blue:#3470EE;
+  --blue-deep:#2354bd;
+  --blue-wash:#e8effc;
+  --soda:#e8613c;
+  --soda-wash:#fbe9e2;
+  --line:#e5e1d8;
+  --line-soft:#ece8df;
+  --mono:"Cascadia Code","Consolas","JetBrains Mono",ui-monospace,monospace;
+  --sans:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif;
+  --ease-out:cubic-bezier(.22,1,.36,1);
+  --ease-std:cubic-bezier(.4,0,.2,1);
+  --maxw:1160px;
+  --quote-ink:#8a321d;
+}
+/* ---- 深色主题（手动切换） ---- */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#16181e;
+  --card:#1e212a;
+  --ink:#e9ebf0;
+  --ink-soft:#a7acba;
+  --ink-faint:#73788c;
+  --blue:#5c90f5;
+  --blue-deep:#7ea9f7;
+  --blue-wash:#1d2b47;
+  --soda:#f08055;
+  --soda-wash:#3c251d;
+  --line:#2d313d;
+  --line-soft:#272b35;
+  --quote-ink:#f0a98c;
+}
+/* ---- 深色主题（跟随系统，且未手动指定浅色） ---- */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#16181e;
+    --card:#1e212a;
+    --ink:#e9ebf0;
+    --ink-soft:#a7acba;
+    --ink-faint:#73788c;
+    --blue:#5c90f5;
+    --blue-deep:#7ea9f7;
+    --blue-wash:#1d2b47;
+    --soda:#f08055;
+    --soda-wash:#3c251d;
+    --line:#2d313d;
+    --line-soft:#272b35;
+    --quote-ink:#f0a98c;
+  }
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;background:var(--paper)}
+body{
+  font-family:var(--sans);
+  background:var(--paper);
+  color:var(--ink);
+  line-height:1.7;
+  overflow-x:hidden;
+}
+/* 主题切换平滑过渡（仅颜色类属性，不干扰各组件自身的 transform 过渡） */
+*,*::before,*::after{
+  transition-property:background-color,color,border-color,fill;
+  transition-duration:.24s;
+  transition-timing-function:var(--ease-std);
+}
+::selection{background:var(--blue);color:#fff}
+
+/* ---------- 顶部栏 ---------- */
+.topbar{
+  position:fixed;top:0;left:0;right:0;z-index:60;
+  display:flex;align-items:center;gap:16px;
+  padding:14px clamp(18px,4vw,40px);
+  background:color-mix(in srgb,var(--paper) 82%,transparent);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid transparent;
+  transition:border-color .24s var(--ease-std),background .24s var(--ease-std);
+}
+.topbar.scrolled{border-bottom-color:var(--line);background:color-mix(in srgb,var(--paper) 92%,transparent)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:700;font-size:15px;letter-spacing:.02em}
+.brand .dot{width:12px;height:12px;border-radius:50%;background:var(--soda);box-shadow:0 0 0 3px var(--soda-wash);animation:pulse 2.6s var(--ease-std) infinite}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(.72)}}
+.topnav{display:flex;gap:4px;margin-left:auto}
+.topnav a{
+  color:var(--ink-soft);text-decoration:none;font-size:13px;font-weight:600;
+  padding:7px 13px;border-radius:999px;
+  transition:color .18s var(--ease-std),background .18s var(--ease-std),transform .18s var(--ease-std);
+}
+.topnav a:hover{color:var(--ink);background:var(--card);transform:translateY(-2px)}
+.topnav a:active{transform:scale(.96)}
+.gh-btn{
+  display:inline-flex;align-items:center;gap:8px;
+  background:var(--ink);color:var(--paper) !important;text-decoration:none;
+  font-size:13px;font-weight:700;padding:9px 16px;border-radius:10px;margin-left:10px;
+  transition:transform .18s var(--ease-std),background .18s var(--ease-std);
+}
+.gh-btn:hover{background:var(--blue);transform:translateY(-2px)}
+.gh-btn:active{transform:scale(.96)}
+.gh-btn svg{width:15px;height:15px;fill:currentColor}
+
+/* ---------- 曲目单侧导航 ---------- */
+.tracknav{
+  position:fixed;right:clamp(14px,3vw,36px);top:50%;transform:translateY(-50%);
+  z-index:50;display:flex;flex-direction:column;gap:2px;
+  font-family:var(--mono);font-size:11px;
+}
+.tracknav a{
+  display:flex;align-items:center;gap:8px;
+  color:var(--ink-faint);text-decoration:none;letter-spacing:.08em;
+  padding:6px 10px;border-radius:8px;
+  transition:color .18s var(--ease-std),transform .18s var(--ease-std);
+}
+.tracknav a .no{min-width:20px;text-align:right;opacity:.6}
+.tracknav a .bar{width:0;height:2px;background:currentColor;border-radius:2px;transition:width .24s var(--ease-out)}
+.tracknav a:hover{color:var(--ink);transform:translateX(-3px)}
+.tracknav a.active{color:var(--blue-deep)}
+.tracknav a.active .bar{width:22px}
+
+/* ---------- 布局 ---------- */
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 clamp(18px,4vw,40px)}
+section{padding:clamp(64px,9vw,120px) 0}
+.sec-head{display:flex;align-items:baseline;gap:18px;margin-bottom:clamp(28px,4vw,48px)}
+.sec-no{font-family:var(--mono);font-size:13px;color:var(--soda);letter-spacing:.14em;font-weight:700;white-space:nowrap}
+.sec-title{font-size:clamp(26px,4vw,40px);font-weight:800;letter-spacing:-.01em;line-height:1.2}
+.sec-sub{color:var(--ink-soft);font-size:14px;margin-top:6px;max-width:560px}
+
+/* ---------- Hero ---------- */
+.hero{min-height:100svh;display:flex;align-items:center;padding:120px 0 60px;position:relative}
+.hero-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:clamp(24px,5vw,64px);align-items:center;width:100%}
+.kicker{
+  display:inline-flex;align-items:center;gap:10px;
+  font-family:var(--mono);font-size:12px;color:var(--blue-deep);
+  border:1px solid var(--line);background:var(--card);border-radius:999px;
+  padding:7px 16px;letter-spacing:.1em;margin-bottom:26px;
+}
+.kicker .k-dot{width:7px;height:7px;border-radius:50%;background:var(--blue);animation:pulse 2s var(--ease-std) infinite}
+.hero h1{
+  font-size:clamp(42px,7.2vw,86px);
+  font-weight:900;line-height:1.14;letter-spacing:-.02em;
+}
+.hero h1 em{font-style:normal;color:var(--blue);position:relative;white-space:nowrap}
+.hero h1 em::after{
+  content:"";position:absolute;left:2%;right:2%;bottom:.06em;height:.14em;
+  background:var(--soda);z-index:-1;opacity:.28;border-radius:4px;
+}
+.hero p.lead{margin-top:22px;font-size:clamp(15px,1.6vw,17px);color:var(--ink-soft);max-width:520px}
+.hero-cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:34px}
+.btn{
+  display:inline-flex;align-items:center;gap:9px;text-decoration:none;
+  font-size:15px;font-weight:700;padding:14px 26px;border-radius:12px;
+  transition:transform .18s var(--ease-std),box-shadow .18s var(--ease-std),background .18s var(--ease-std);
+  will-change:transform;
+}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 10px 26px -10px color-mix(in srgb,var(--blue) 65%,transparent)}
+.btn-primary:hover{background:var(--blue-deep);transform:translateY(-3px);box-shadow:0 16px 30px -10px color-mix(in srgb,var(--blue) 70%,transparent)}
+.btn-ghost{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+.btn-ghost:hover{background:var(--ink);color:var(--paper);transform:translateY(-3px)}
+.hero-stats{display:flex;gap:clamp(20px,3.5vw,44px);margin-top:44px;flex-wrap:wrap}
+.stat b{font-family:var(--mono);font-size:clamp(22px,2.6vw,30px);font-weight:700;color:var(--ink);display:block;line-height:1.1}
+.stat span{font-size:12px;color:var(--ink-faint);letter-spacing:.06em}
+
+/* 唱片 */
+.vinyl-box{position:relative;display:grid;place-items:center}
+.vinyl{
+  width:clamp(200px,26vw,320px);aspect-ratio:1;border-radius:50%;
+  background:
+    radial-gradient(circle at 50% 50%,transparent 0 21%,rgba(255,255,255,.05) 21.5%,transparent 22.5%),
+    repeating-radial-gradient(circle at 50% 50%,#191b20 0 2px,#202329 2px 4px);
+  box-shadow:0 30px 60px -20px rgba(26,29,36,.45),0 0 0 1px #0e0f13 inset;
+  animation:spin 22s linear infinite;
+  position:relative;
+}
+.vinyl::before{
+  content:"";position:absolute;inset:31%;border-radius:50%;
+  background:radial-gradient(circle at 38% 32%,#5b8ff2,var(--blue-deep) 62%,#1c3f8f);
+  box-shadow:0 0 0 2px #0e0f13;
+}
+.vinyl::after{
+  content:"汽水";position:absolute;inset:0;display:grid;place-items:center;
+  color:#fff;font-weight:900;font-size:clamp(16px,2vw,22px);letter-spacing:.2em;
+  transform:translateY(.2em);
+}
+.vinyl .hole{
+  position:absolute;left:50%;top:50%;width:12px;height:12px;
+  transform:translate(-50%,-50%);background:var(--paper);border-radius:50%;
+  box-shadow:0 0 0 3px #0e0f13;z-index:2;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.vinyl-note{
+  position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);
+  font-family:var(--mono);font-size:11px;color:var(--ink-faint);letter-spacing:.16em;white-space:nowrap;
+}
+.float-tag{
+  position:absolute;font-family:var(--mono);font-size:11px;letter-spacing:.08em;
+  background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;
+  box-shadow:0 8px 18px -8px rgba(26,29,36,.18);
+  animation:bob 5s ease-in-out infinite;
+}
+.ft1{top:6%;left:-4%;color:var(--blue-deep)}
+.ft2{bottom:16%;right:-6%;color:var(--soda);animation-delay:-2.4s}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+
+/* 跑马灯 */
+.ticker{
+  border-block:1px solid var(--line);background:var(--card);
+  overflow:hidden;padding:15px 0;
+}
+.ticker-track{display:flex;gap:0;width:max-content;animation:slide 30s linear infinite}
+.ticker-track:hover{animation-play-state:paused}
+.ticker-track span{
+  font-family:var(--mono);font-size:13px;letter-spacing:.14em;color:var(--ink-soft);
+  padding:0 26px;white-space:nowrap;position:relative;
+}
+.ticker-track span::after{content:"·";position:absolute;right:-6px;color:var(--soda)}
+@keyframes slide{to{transform:translateX(-50%)}}
+
+/* ---------- 项目介绍 ---------- */
+.about-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:clamp(28px,5vw,72px);align-items:start}
+.about-copy p{color:var(--ink-soft);font-size:15px;margin-bottom:16px}
+.about-copy strong{color:var(--ink)}
+.pull-quote{
+  margin-top:26px;padding:20px 24px;border-left:3px solid var(--soda);
+  background:var(--soda-wash);border-radius:0 14px 14px 0;
+  font-size:15px;font-weight:600;color:var(--quote-ink);
+}
+.steps{list-style:none;counter-reset:step}
+.steps li{
+  counter-increment:step;position:relative;
+  display:grid;grid-template-columns:64px 1fr;gap:16px;align-items:start;
+  padding:22px 20px;border-bottom:1px dashed var(--line);
+  transition:background .2s var(--ease-std),transform .2s var(--ease-std);
+  border-radius:12px;
+}
+.steps li:hover{background:var(--card);transform:translateX(6px)}
+.steps li::before{
+  content:"0" counter(step);
+  font-family:var(--mono);font-size:15px;font-weight:700;color:var(--blue);
+  border:1.5px solid var(--blue-wash);background:var(--blue-wash);
+  width:52px;height:52px;display:grid;place-items:center;border-radius:14px;
+  transition:transform .2s var(--ease-out),background .2s var(--ease-std),color .2s var(--ease-std);
+}
+.steps li:hover::before{background:var(--blue);color:#fff;transform:rotate(-6deg) scale(1.06)}
+.steps h3{font-size:16px;font-weight:800;margin-bottom:4px}
+.steps p{font-size:13.5px;color:var(--ink-soft)}
+.side-tag{font-family:var(--mono);font-size:11px;color:var(--ink-faint);letter-spacing:.18em;margin-bottom:8px}
+
+/* ---------- 功能特性 ---------- */
+.feat-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.feat{
+  grid-column:span 2;background:var(--card);border:1px solid var(--line);
+  border-radius:18px;padding:26px 24px;position:relative;overflow:hidden;
+  transition:transform .2s var(--ease-out),box-shadow .2s var(--ease-out),border-color .2s var(--ease-std),background-color .24s var(--ease-std);
+  will-change:transform;
+}
+.feat:hover{transform:translateY(-4px);box-shadow:0 18px 40px -18px rgba(26,29,36,.22);border-color:color-mix(in srgb,var(--blue) 35%,var(--line))}
+.feat.wide{grid-column:span 3}
+.feat .f-no{font-family:var(--mono);font-size:11px;color:var(--ink-faint);letter-spacing:.16em}
+.feat h3{font-size:17px;font-weight:800;margin:10px 0 8px}
+.feat p{font-size:13.5px;color:var(--ink-soft)}
+.feat .chip{
+  display:inline-block;margin-top:14px;font-family:var(--mono);font-size:11px;
+  padding:4px 10px;border-radius:999px;letter-spacing:.06em;
+}
+.chip-b{background:var(--blue-wash);color:var(--blue-deep)}
+.chip-o{background:var(--soda-wash);color:var(--soda)}
+.feat::after{
+  content:"";position:absolute;right:-34px;top:-34px;width:90px;height:90px;border-radius:50%;
+  background:var(--blue-wash);opacity:.6;transition:transform .3s var(--ease-out);
+}
+.feat:hover::after{transform:scale(1.5)}
+.feat.o::after{background:var(--soda-wash)}
+
+/* ---------- 团队 ---------- */
+.team-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.member{
+  background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px;
+  display:flex;gap:20px;align-items:flex-start;
+  transition:transform .2s var(--ease-out),box-shadow .2s var(--ease-out),background-color .24s var(--ease-std);
+}
+.member:hover{transform:translateY(-4px);box-shadow:0 18px 40px -18px rgba(26,29,36,.2)}
+.avatar{
+  width:64px;height:64px;border-radius:18px;display:grid;place-items:center;flex:none;
+  font-weight:900;font-size:24px;color:#fff;
+}
+.avatar.a1{background:linear-gradient(135deg,var(--blue),var(--blue-deep))}
+.avatar.a2{background:linear-gradient(135deg,var(--soda),#c34423)}
+.member h3{font-size:16px;font-weight:800}
+.member .role{font-family:var(--mono);font-size:11px;color:var(--soda);letter-spacing:.12em;margin:2px 0 8px}
+.member p{font-size:13.5px;color:var(--ink-soft)}
+.contrib{
+  margin-top:16px;padding:18px 24px;border:1px dashed var(--line);border-radius:14px;
+  font-size:13.5px;color:var(--ink-soft);background:transparent;
+}
+.contrib b{color:var(--ink)}
+
+/* ---------- 联系 ---------- */
+.contact-list{list-style:none;display:grid;gap:12px;max-width:640px}
+.contact-list a{
+  display:flex;align-items:center;gap:16px;text-decoration:none;
+  background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 24px;
+  color:var(--ink);
+  transition:transform .18s var(--ease-std),border-color .18s var(--ease-std),box-shadow .18s var(--ease-std),background-color .24s var(--ease-std);
+}
+.contact-list a:hover{transform:translateY(-3px);border-color:var(--blue);box-shadow:0 14px 30px -16px color-mix(in srgb,var(--blue) 45%,transparent)}
+.contact-list a:active{transform:scale(.98)}
+.contact-list .c-no{font-family:var(--mono);font-size:12px;color:var(--ink-faint)}
+.contact-list b{font-size:15px;font-weight:800}
+.contact-list span{font-size:13px;color:var(--ink-soft);margin-left:auto;text-align:right}
+.disclaimer{
+  margin-top:22px;font-size:12.5px;color:var(--ink-faint);max-width:640px;
+  border-top:1px dashed var(--line);padding-top:16px;
+}
+
+/* ---------- 页脚 ---------- */
+footer{border-top:1px solid var(--line);padding:34px 0 44px}
+.foot{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:12.5px;color:var(--ink-faint)}
+.foot .sep{flex:1}
+.foot a{color:var(--ink-soft);text-decoration:none;border-bottom:1px solid transparent;transition:color .16s,border-color .16s}
+.foot a:hover{color:var(--blue-deep);border-bottom-color:var(--blue-deep)}
+
+/* ---------- 入场动画 ---------- */
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .55s var(--ease-out),transform .55s var(--ease-out)}
+.reveal.in{opacity:1;transform:none}
+.d1{transition-delay:.05s}.d2{transition-delay:.1s}.d3{transition-delay:.16s}.d4{transition-delay:.22s}.d5{transition-delay:.28s}.d6{transition-delay:.34s}
+
+.theme-btn{
+  position:relative;width:38px;height:38px;border-radius:50%;
+  display:inline-grid;place-items:center;margin-left:10px;flex:none;
+  background:var(--card);border:1px solid var(--line);cursor:pointer;padding:0;
+  transition:transform .18s var(--ease-std),border-color .18s var(--ease-std),background-color .24s var(--ease-std);
+}
+.theme-btn:hover{transform:rotate(15deg) scale(1.08);border-color:var(--blue)}
+.theme-btn:active{transform:scale(.92)}
+.theme-btn svg{
+  width:17px;height:17px;fill:none;stroke:var(--ink);stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;position:absolute;
+  transition:opacity .24s var(--ease-std),transform .3s var(--ease-out);
+}
+.theme-btn .ic-moon{opacity:0;transform:rotate(-100deg) scale(.5)}
+:root[data-theme="dark"] .theme-btn .ic-sun{opacity:0;transform:rotate(100deg) scale(.5)}
+:root[data-theme="dark"] .theme-btn .ic-moon{opacity:1;transform:rotate(0deg) scale(1)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .theme-btn .ic-sun{opacity:0;transform:rotate(100deg) scale(.5)}
+  :root:not([data-theme="light"]) .theme-btn .ic-moon{opacity:1;transform:rotate(0deg) scale(1)}
+}
+
+:focus-visible{outline:2.5px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1199px){
+  .feat-grid{grid-template-columns:repeat(2,1fr)}
+  .feat,.feat.wide{grid-column:span 1}
+  .tracknav{display:none}
+}
+@media (max-width:767px){
+  .topnav{display:none}
+  .hero{min-height:auto;padding:104px 0 40px}
+  .hero-grid{grid-template-columns:1fr;gap:44px}
+  .vinyl-box{order:-1}
+  .vinyl{width:190px}
+  .ft1{left:2%}.ft2{right:0}
+  .about-grid{grid-template-columns:1fr}
+  .steps li{grid-template-columns:48px 1fr;gap:12px;padding:18px 12px}
+  .steps li::before{width:46px;height:46px}
+  .feat-grid{grid-template-columns:1fr}
+  .team-grid{grid-template-columns:1fr}
+  .member{padding:22px}
+  .hero-stats{gap:22px}
+  section{padding:56px 0}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .vinyl,.kicker .k-dot,.brand .dot,.float-tag,.ticker-track{animation:none !important}
+  .reveal{opacity:1;transform:none;transition:none}
+  *{transition-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <a class="brand" href="#top"><span class="dot"></span>汽水助手 <span style="font-family:var(--mono);font-weight:400;color:var(--ink-faint)">QMA</span></a>
+  <nav class="topnav" aria-label="页面导航">
+    <a href="#about">项目介绍</a>
+    <a href="#features">功能特性</a>
+    <a href="#team">团队信息</a>
+    <a href="#contact">联系方式</a>
+  </nav>
+  <button class="theme-btn" id="themeBtn" type="button" aria-label="切换主题">
+    <svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/></svg>
+    <svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 1 0 10.6 10.6z"/></svg>
+  </button>
+  <a class="gh-btn" href="https://github.com/Lee-Ja7/Soda-Music-Bulk-Classification/" target="_blank" rel="noopener">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+    GitHub
+  </a>
+</header>
+
+<nav class="tracknav" aria-label="章节导航">
+  <a href="#top" data-sec="top"><span class="no">01</span><span class="bar"></span>首页</a>
+  <a href="#about" data-sec="about"><span class="no">02</span><span class="bar"></span>项目介绍</a>
+  <a href="#features" data-sec="features"><span class="no">03</span><span class="bar"></span>功能特性</a>
+  <a href="#team" data-sec="team"><span class="no">04</span><span class="bar"></span>团队信息</a>
+  <a href="#contact" data-sec="contact"><span class="no">05</span><span class="bar"></span>联系方式</a>
+</nav>
+
+<main id="top">
+
+  <!-- 01 首页 -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="kicker reveal d1"><span class="k-dot"></span>WINDOWS 本地运行 · 免安装 · 断点续传</span>
+        <h1 class="reveal d2">把喜欢的歌，<br>归档成<em>秩序</em>。</h1>
+        <p class="lead reveal d3">汽水音乐批量管理助手——自动识别本机歌单与喜欢列表，按语种、曲风、情绪批量分类，再逐首导入到对应歌单。全程本地运行，数据不出你的电脑。</p>
+        <div class="hero-cta reveal d4">
+          <a class="btn btn-primary" href="#features">查看功能特性</a>
+          <a class="btn btn-ghost" href="#about">了解工作原理</a>
+        </div>
+        <div class="hero-stats reveal d5">
+          <div class="stat"><b>713</b><span>实测单次拉取歌曲</span></div>
+          <div class="stat"><b>45</b><span>项冒烟测试全通过</span></div>
+          <div class="stat"><b>40.5<span style="font-size:.5em">MB</span></b><span>单文件 · 免环境</span></div>
+        </div>
+      </div>
+      <div class="vinyl-box reveal d3">
+        <div class="vinyl"><span class="hole"></span></div>
+        <span class="float-tag ft1">语种 × 曲风 × 情绪</span>
+        <span class="float-tag ft2">SQLite 断点续传</span>
+        <span class="vinyl-note">SIDE A · 汽水助手 33⅓ RPM</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker-track">
+      <span>华语</span><span>粤语</span><span>日语</span><span>韩语</span><span>英语</span><span>纯音乐</span><span>City Pop</span><span>Lo-Fi</span><span>Post Rock</span><span>通勤 BGM</span><span>深夜情绪</span><span>华语</span><span>粤语</span><span>日语</span><span>韩语</span><span>英语</span><span>纯音乐</span><span>City Pop</span><span>Lo-Fi</span><span>Post Rock</span><span>通勤 BGM</span><span>深夜情绪</span>
+    </div>
+  </div>
+
+  <!-- 02 项目介绍 -->
+  <section id="about">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="sec-no">TRACK 02</span>
+        <div>
+          <h2 class="sec-title">项目介绍</h2>
+          <p class="sec-sub">一个痛点驱动的周末项目，长成了一个完整的桌面工具。</p>
+        </div>
+      </div>
+      <div class="about-grid">
+        <div class="about-copy reveal d1">
+          <p><strong>喜欢列表越长，越找不到想听的歌。</strong>汽水音乐里收藏了几百首喜欢的歌，华语、日语、City Pop、Lo-Fi 混在一起，想按心情听歌只能手动翻找。</p>
+          <p>现有工具没有能把「喜欢列表 / 歌单」按<strong>语种 + 曲风 + 情绪</strong>批量分类的方案——于是自己写了一个：Windows 本地桌面应用，识别歌单、自动打标、批量导入，一条龙完成。</p>
+          <div class="pull-quote">“分类这件事，机器做一遍就够，剩下的时间留给听歌。”</div>
+        </div>
+        <div>
+          <div class="side-tag reveal d2">HOW IT WORKS · 工作流</div>
+          <ol class="steps">
+            <li class="reveal d1"><div><h3>登录即识别</h3><p>打开并登录汽水音乐客户端，工具自动从本地缓存识别账号歌单（含喜欢列表），无需手动复制 Cookie。</p></div></li>
+            <li class="reveal d2"><div><h3>拉取歌曲清单</h3><p>通过汽水官方接口分页拉取歌曲，支持分享链接、口令、纯数字歌单 ID 三种输入形态。</p></div></li>
+            <li class="reveal d3"><div><h3>智能分类打标</h3><p>语种由本地字符规则秒判；曲风与情绪可选接入 LLM 批量打标，失败不阻塞主流程。</p></div></li>
+            <li class="reveal d4"><div><h3>确认后批量导入</h3><p>勾选要导入的分类、确认数量后启动；搜索匹配带相似度评分与版本校验，避免错版误加。</p></div></li>
+            <li class="reveal d5"><div><h3>断点续传</h3><p>SQLite 状态机记录每首歌的进度，中断、暂停、重启都能接着上次继续，不重复劳动。</p></div></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 功能特性 -->
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="sec-no">TRACK 03</span>
+        <div>
+          <h2 class="sec-title">功能特性</h2>
+          <p class="sec-sub">每一项都对应一次真实使用中撞上的问题。</p>
+        </div>
+      </div>
+      <div class="feat-grid">
+        <div class="feat wide reveal d1">
+          <span class="f-no">F-01</span>
+          <h3>本机客户端一键识别</h3>
+          <p>读取汽水客户端 Local Storage 明文缓存，自动列出账号歌单与喜欢列表。绕开了运行中客户端锁定 Cookie 文件的死结，登录即可用。</p>
+          <span class="chip chip-b">实测通过</span>
+        </div>
+        <div class="feat wide o reveal d2">
+          <span class="f-no">F-02</span>
+          <h3>三种链接形态解析</h3>
+          <p>纯数字歌单 ID、playlist 链接、分享口令统一解析；对齐 go-music-dl 的汽水实现，PC 接口优先、Web 参数自动回退。</p>
+          <span class="chip chip-o">go-music-dl 对齐</span>
+        </div>
+        <div class="feat reveal d3">
+          <span class="f-no">F-03</span>
+          <h3>语种本地秒判</h3>
+          <p>华语、粤语、日语、韩语、英语、纯音乐，纯本地 Unicode 规则，不联网、不等待。</p>
+          <span class="chip chip-b">离线可用</span>
+        </div>
+        <div class="feat o reveal d4">
+          <span class="f-no">F-04</span>
+          <h3>LLM 曲风情绪打标</h3>
+          <p>可选接入任意 OpenAI 兼容接口，批量标注曲风与情绪标签，失败自动降级不阻塞。</p>
+          <span class="chip chip-o">可选模块</span>
+        </div>
+        <div class="feat reveal d5">
+          <span class="f-no">F-05</span>
+          <h3>匹配评分防误加</h3>
+          <p>歌名 + 歌手加权相似度评分，版本标记（Live / Remix / 伴奏）强制一致，歌手不一致直接跳过。</p>
+          <span class="chip chip-b">防错版</span>
+        </div>
+        <div class="feat o reveal d6">
+          <span class="f-no">F-06</span>
+          <h3>SQLite 断点续传</h3>
+          <p>七态状态机记录每首歌进度，WAL 模式 + 线程隔离连接，暂停、停止、崩溃后都能续跑。</p>
+          <span class="chip chip-o">可靠</span>
+        </div>
+        <div class="feat reveal d6">
+          <span class="f-no">F-07</span>
+          <h3>导入前双重确认</h3>
+          <p>勾选要导入的分类、确认数量，还支持单分类 20 首小批量试运行，先验证再全量。</p>
+          <span class="chip chip-b">不误操作</span>
+        </div>
+        <div class="feat o reveal d6">
+          <span class="f-no">F-08</span>
+          <h3>单文件全离线</h3>
+          <p>onefile 打包 40.5MB，双击即用，无 Python 环境、无联网依赖，数据全部留在本机。</p>
+          <span class="chip chip-o">免安装</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 团队信息 -->
+  <section id="team">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="sec-no">TRACK 04</span>
+        <div>
+          <h2 class="sec-title">团队信息</h2>
+          <p class="sec-sub">两个人的「乐队」：一个出想法和耳朵，一个出代码。</p>
+        </div>
+      </div>
+      <div class="team-grid">
+        <div class="member reveal d1">
+          <div class="avatar a1">清</div>
+          <div>
+            <h3>清風</h3>
+            <div class="role">产品 · 设计 · 测试</div>
+            <p>汽水音乐重度用户。提出「语种 + 形态」分类体系，参与每一轮界面打磨与真实歌单实测，713 首喜欢列表就是他的测试数据。</p>
+          </div>
+        </div>
+        <div class="member reveal d2">
+          <div class="avatar a2">AI</div>
+          <div>
+            <h3>WorkBuddy 结对开发</h3>
+            <div class="role">架构 · 编码 · 打包</div>
+            <p>负责需求拆解、模块实现、稳定性修复与 exe 打包；坚持「未实测不报告成功」，所有自动化能力如实标注验证状态。</p>
+          </div>
+        </div>
+      </div>
+      <div class="contrib reveal d3">
+        <b>想参与贡献？</b>项目欢迎 Issue 与 PR：报Bug 请附运行日志（logs/application.log）；新功能建议先开讨论，避免与断点续传状态机冲突。代码风格保持精简——能一行就一行。
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 联系方式 -->
+  <section id="contact">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="sec-no">TRACK 05</span>
+        <div>
+          <h2 class="sec-title">联系方式</h2>
+          <p class="sec-sub">遇到问题、有想法，或者只是想说句「好用」——都欢迎。</p>
+        </div>
+      </div>
+      <ul class="contact-list">
+        <li class="reveal d1"><a href="https://github.com/Lee-Ja7/Soda-Music-Bulk-Classification/" target="_blank" rel="noopener">
+          <span class="c-no">C-01</span><b>GitHub Issues</b><span>github.com/Lee-Ja7/Soda-Music-Bulk-Classification</span></a></li>
+        <li class="reveal d2"><a href="mailto:lyqingfeng@163.com">
+          <span class="c-no">C-02</span><b>邮件联系</b><span>lyqingfeng@163.com</span></a></li>
+        <li class="reveal d3"><a href="https://qingfengstudio.cn" target="_blank" rel="noopener">
+          <span class="c-no">C-03</span><b>作者博客</b><span>qingfengstudio.cn</span></a></li>
+      </ul>
+      <p class="disclaimer reveal d4">
+        免责声明：本项目为个人学习用途的第三方工具，与汽水音乐官方无关；请控制导入频率、仅操作自己的账号数据。使用本工具产生的任何账号风险由使用者自行承担。
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>© 2026 汽水音乐批量管理助手</span>
+    <span class="sep"></span>
+    <a href="https://qingfengstudio.cn" target="_blank" rel="noopener">作者博客</a>
+    <a href="https://github.com/Lee-Ja7/Soda-Music-Bulk-Classification/" target="_blank" rel="noopener">GitHub</a>
+    <a href="mailto:lyqingfeng@163.com">邮件</a>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* 入场动画：IntersectionObserver + stagger */
+  var reveals = document.querySelectorAll(".reveal");
+  if ("IntersectionObserver" in window && !reduced) {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
+      });
+    }, { threshold: .12 });
+    reveals.forEach(function(el){ io.observe(el); });
+  } else {
+    reveals.forEach(function(el){ el.classList.add("in"); });
+  }
+
+  /* 顶栏滚动态 */
+  var bar = document.getElementById("topbar");
+  var ticking = false;
+  window.addEventListener("scroll", function(){
+    if (!ticking) {
+      requestAnimationFrame(function(){
+        bar.classList.toggle("scrolled", window.scrollY > 24);
+        ticking = false;
+      });
+      ticking = true;
+    }
+  }, { passive: true });
+
+  /* 曲目单导航高亮 */
+  var links = document.querySelectorAll(".tracknav a");
+  var secs = [];
+  links.forEach(function(a){
+    var s = document.querySelector(a.getAttribute("href"));
+    if (s) secs.push({ a: a, sec: s });
+  });
+  if ("IntersectionObserver" in window) {
+    var io2 = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting) {
+          links.forEach(function(a){ a.classList.remove("active"); });
+          secs.forEach(function(o){ if (o.sec === en.target) o.a.classList.add("active"); });
+        }
+      });
+    }, { rootMargin: "-40% 0px -50% 0px" });
+    secs.forEach(function(o){ io2.observe(o.sec); });
+  }
+
+  /* 页面隐藏时暂停跑马灯，省电省帧 */
+  document.addEventListener("visibilitychange", function(){
+    var t = document.querySelector(".ticker-track");
+    if (t) t.style.animationPlayState = document.hidden ? "paused" : "";
+  });
+
+  /* 主题切换：默认跟随系统，手动选择后 localStorage 记忆 */
+  var rootEl = document.documentElement;
+  var tbtn = document.getElementById("themeBtn");
+  var mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function isDarkNow(){
+    var t = rootEl.getAttribute("data-theme");
+    return t === "dark" || (!t && mqDark.matches);
+  }
+  function syncThemeLabel(){
+    var d = isDarkNow();
+    tbtn.setAttribute("aria-label", d ? "当前深色主题，点击切换到浅色" : "当前浅色主题，点击切换到深色");
+    tbtn.setAttribute("aria-pressed", d ? "true" : "false");
+  }
+  tbtn.addEventListener("click", function(){
+    var next = isDarkNow() ? "light" : "dark";
+    rootEl.setAttribute("data-theme", next);
+    try { localStorage.setItem("qma-theme", next); } catch(e) {}
+    syncThemeLabel();
+  });
+  try {
+    if (mqDark.addEventListener) mqDark.addEventListener("change", function(){
+      var saved = null;
+      try { saved = localStorage.getItem("qma-theme"); } catch(e) {}
+      if (!saved) syncThemeLabel();
+    });
+  } catch(e) {}
+  syncThemeLabel();
+})();
+</script>
+</body>
+</html>
