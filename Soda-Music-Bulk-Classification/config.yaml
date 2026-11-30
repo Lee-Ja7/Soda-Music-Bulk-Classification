@@ -1,0 +1,44 @@
+# 汽水音乐批量管理助手 配置
+# 修改后重启程序生效
+
+input_dir: data/input          # TXT 分类文件目录（一个 TXT = 一个分类歌单）
+db_path: data/database/songs.db
+report_dir: reports
+log_dir: logs
+backup_dir: data/backup
+
+# TXT 行解析格式：artist_first = "歌手 - 歌名"（默认）；title_first = "歌名 - 歌手"
+assume_order: artist_first
+
+# 搜索关键词模板
+search_format: "{title} {artist}"
+
+# 每首歌曲操作间隔（秒，随机区间），避免客户端异常
+interval_min: 1.5
+interval_max: 3.0
+
+# 临时错误最大重试次数
+max_retry: 3
+
+# 汽水音乐 Windows 客户端（Electron 应用）
+client:
+  window_title_keywords: ["汽水音乐", "Soda Music", "SodaMusic"]
+  process_names: ["SodaMusic.exe", "汽水音乐.exe"]
+  # 搜索框定位方式：auto=优先UIA控件查找，失败退回坐标
+  search_box_mode: auto
+  # 由 probe_client.py 探测后填入（窗口内相对坐标，中心点）
+  search_box_coords: [340, 60]
+  # 搜索结果读取：uia=控件树文本；none=不读取（仅按回车选择第一个）
+  result_read: uia
+  # 创建歌单：先搜索歌单名，若无结果点"新建歌单"（具体控件待 probe 验证）
+  create_playlist_mode: search_then_new
+
+# LLM 形态打标（曲风/情绪）。语种始终本地规则判定，不消耗 API
+llm:
+  enabled: false
+  base_url: https://api.deepseek.com/v1/chat/completions
+  model: deepseek-chat
+  api_key: ""
+  batch_size: 12
+  genre_tags: [流行, 摇滚, 民谣, 说唱, 电子, 国风, R&B, 轻音乐, 古典, 爵士, 其他]
+  mood_tags: [治愈, 燃, 伤感, 放松, 欢快, 孤独, 浪漫, 励志, 其他]
